@@ -26,6 +26,211 @@ limitations under the License.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <assert.h>
+
+void reportKktErrors(const pdhg_parameters_t params,
+		     const char* instance_name,
+		     const lp_problem_t* problem,
+		     const cupdlpx_result_t *result) {
+  // By default
+  printf("\nKkt errors: %s\n"
+	 "==========\n"
+	 "optimality_norm = %d (L2 = %d; Linf = %d)\n",
+	 instance_name, params.optimality_norm, NORM_TYPE_L2, NORM_TYPE_L_INF);
+  int num_col = problem->num_variables;
+  int num_row = problem->num_constraints;
+  double* col_cost = problem->objective_vector;
+  double* col_lower = problem->variable_lower_bound;
+  double* col_upper = problem->variable_upper_bound;
+  double* row_lower = problem->constraint_lower_bound;
+  double* row_upper = problem->constraint_upper_bound;
+  int* start = problem->constraint_matrix_row_pointers;
+  int* index = problem->constraint_matrix_col_indices;
+  double* value = problem->constraint_matrix_values;
+  double* col_value = result->primal_solution;
+  double* col_dual = result->reduced_cost;
+  double* row_dual = result->dual_solution;
+
+  double* col_dual_residual = (double*)malloc(sizeof(double) * num_col);
+  double inf = INFINITY;
+  double norm_b = 0.0;
+  double norm_c = 0.0;
+  for (int iCol = 0; iCol < num_col; iCol++) {
+    col_dual_residual[iCol] = col_cost[iCol] - col_dual[iCol];
+    norm_c += col_cost[iCol] * col_cost[iCol];
+  }
+  for (int iRow = 0; iRow < num_row; iRow++) {
+    double lower = row_lower[iRow];
+    double upper = row_upper[iRow];
+    if (lower > -inf && lower != upper)
+      norm_b += lower * lower;
+    if (upper < inf)
+      norm_b += upper * upper;
+    double dual = row_dual[iRow];
+    for (int iEl = start[iRow]; iEl < start[iRow+1]; iEl++)
+      col_dual_residual[index[iEl]] -= dual * value[iEl];
+  }
+  double max_dual_residual = 0;
+  double rel_dual_residual = 0;
+  for (int iCol = 0; iCol < num_col; iCol++) {
+    max_dual_residual = fmax(col_dual_residual[iCol], max_dual_residual);
+    rel_dual_residual += col_dual_residual[iCol] * col_dual_residual[iCol];
+  }
+  rel_dual_residual = sqrt(rel_dual_residual);
+  rel_dual_residual /= norm_c;
+  
+  norm_b = sqrt(norm_b);
+  norm_c = sqrt(norm_c);
+  printf("||b||_2 = %g; ||c||_2 = %g\n", norm_b, norm_c);
+
+  double col_max_primal_infeasibility = 0;
+  double col_max_dual_infeasibility = 0;
+  double col_rel_primal_infeasibility = 0;
+  double col_rel_dual_infeasibility = 0;
+  double feasibility_tolerance = params.termination_criteria.eps_optimal_relative;
+  const bool verbose = num_col + num_row < 100;
+  for (int iCol = 0; iCol < num_col; iCol++) {
+    double lower = col_lower[iCol];
+    double upper = col_upper[iCol];
+    double primal = col_value[iCol];
+    double dual = col_dual[iCol];
+    double mid = (lower + upper) / 2.0;
+    double primal_infeasibility = 0;
+    if (primal < lower) {
+      primal_infeasibility = lower - primal;
+    } else if (primal > upper) {
+      primal_infeasibility = primal - upper;
+    }
+    assert(primal_infeasibility >= 0);
+    double dual_infeasibility = 0;
+    if (lower <= -inf && upper >= inf) {
+      dual_infeasibility = fabs(dual);
+    } else if (lower == upper) {
+      dual_infeasibility = 0;
+    } else if (primal < mid) {
+      dual_infeasibility = fmax(-dual, 0);
+    } else {
+      dual_infeasibility = fmax(dual, 0);
+    }
+    if (verbose)
+    printf("%2d [%11.4g, %11.4g, %11.4g] dual = %11.4g; ifs primal / dual = %11.4g / %11.4g; dual residual = %11.4g\n",
+	   iCol, lower, primal, upper, dual,
+	   primal_infeasibility, dual_infeasibility,
+	   col_dual_residual[iCol]);
+    col_max_primal_infeasibility =
+      fmax(primal_infeasibility,
+	   col_max_primal_infeasibility);
+    col_rel_primal_infeasibility +=
+      primal_infeasibility *= primal_infeasibility;
+
+    col_max_dual_infeasibility =
+      fmax(dual_infeasibility,
+	   col_max_dual_infeasibility);
+    
+    col_rel_dual_infeasibility += dual_infeasibility *= dual_infeasibility;
+  }
+  double row_max_primal_infeasibility = 0;
+  double row_max_dual_infeasibility = 0;
+  double row_rel_primal_infeasibility = 0;
+  double row_rel_dual_infeasibility = 0;
+  for (int iRow = 0; iRow < num_row; iRow++) {
+    double lower = row_lower[iRow];
+    double upper = row_upper[iRow];
+    double primal = 0;
+    for (int iEl = start[iRow]; iEl < start[iRow+1]; iEl++)
+      primal += col_value[index[iEl]] * value[iEl];
+    double dual = row_dual[iRow];
+    double mid = (lower + upper) / 2.0;
+    double primal_infeasibility = 0;
+    if (primal < lower) {
+      primal_infeasibility = lower - primal;
+    } else if (primal > upper) {
+      primal_infeasibility = primal - upper;
+    }
+    assert(primal_infeasibility >= 0);
+    double dual_infeasibility = 0;
+    if (lower <= -inf && upper >= inf) {
+      dual_infeasibility = fabs(dual);
+    } else if (lower == upper) {
+      dual_infeasibility = 0;
+    } else if (primal < mid) {
+      dual_infeasibility = fmax(-dual, 0);
+    } else {
+      dual_infeasibility = fmax(dual, 0);
+    }
+    if (verbose)
+    printf("%2d [%11.4g, %11.4g, %11.4g] dual = %11.4g; ifs primal / dual = %11.4g / %11.4g\n",
+	   iRow, lower, primal, upper, dual,
+	   primal_infeasibility, dual_infeasibility);
+    row_max_primal_infeasibility =
+      fmax(primal_infeasibility,
+	   row_max_primal_infeasibility);
+    row_rel_primal_infeasibility +=
+      primal_infeasibility *= primal_infeasibility;
+
+    row_max_dual_infeasibility =
+      fmax(dual_infeasibility,
+	   row_max_dual_infeasibility);
+    
+    row_rel_dual_infeasibility += dual_infeasibility *= dual_infeasibility;
+  }
+
+  double max_primal_infeasibility = fmax(col_max_primal_infeasibility, row_max_primal_infeasibility);
+  double max_dual_infeasibility = fmax(col_max_dual_infeasibility, row_max_dual_infeasibility);
+  double rel_primal_infeasibility = col_rel_primal_infeasibility + row_rel_primal_infeasibility;
+  double rel_dual_infeasibility = col_rel_dual_infeasibility + row_rel_dual_infeasibility;
+
+  col_rel_primal_infeasibility = sqrt(col_rel_primal_infeasibility) / (1.0 + norm_b);
+  col_rel_dual_infeasibility = sqrt(col_rel_dual_infeasibility) / (1.0 + norm_c);
+  row_rel_primal_infeasibility = sqrt(row_rel_primal_infeasibility) / (1.0 + norm_b);
+  row_rel_dual_infeasibility = sqrt(row_rel_dual_infeasibility) / (1.0 + norm_c);
+  rel_dual_residual = sqrt(rel_dual_residual) / (1.0 + norm_c);
+
+  rel_primal_infeasibility = sqrt(rel_primal_infeasibility) / (1.0 + norm_b);
+  rel_dual_infeasibility = sqrt(rel_dual_infeasibility) / (1.0 + norm_c);
+
+  printf("Column primal infeasibility max / rel = %11.4g / %11.4g\n",
+	 col_max_primal_infeasibility,
+	 col_rel_primal_infeasibility);
+  printf("Column   dual infeasibility max / rel = %11.4g / %11.4g\n",
+	 col_max_dual_infeasibility,
+	 col_rel_dual_infeasibility);
+  printf("Row    primal infeasibility max / rel = %11.4g / %11.4g\n",
+	 row_max_primal_infeasibility,
+	 row_rel_primal_infeasibility);
+  printf("Row      dual infeasibility max / rel = %11.4g / %11.4g\n",
+	 row_max_dual_infeasibility,
+	 row_rel_dual_infeasibility);
+  printf("       primal infeasibility max / rel = %11.4g / %11.4g\n",
+	 max_primal_infeasibility,
+	 rel_primal_infeasibility);
+  printf("         dual infeasibility max / rel = %11.4g / %11.4g\n",
+	 max_dual_infeasibility,
+	 rel_dual_infeasibility);
+  printf("         dual residual      max / rel = %11.4g / %11.4g\n",
+	 max_dual_residual,
+	 rel_dual_residual);
+  printf("Grep-cuPDLPx,aaaaaaa,F-Polish,KKT-tol,Iter,PresolveCPU,Presolve,PrObj,DuObj,P-D gap,X-RelPrIfs,X-RelDuIfs,MaxPrIfs,RelPrIfs,MaxDuIfs,RelDuIfs,MaxDuRsdu,RelDuRsdu\n");
+  printf("Grep-cuPDLPx,%s ,%s ,%g ,%d ,%8.2f ,%8.2f ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g \n",
+	 instance_name,
+	 params.feasibility_polishing ? "T" : "F",
+	 feasibility_tolerance,
+	 result->total_count,
+	 params.presolve ? result->presolve_time : 0,
+	 result->cumulative_time_sec,
+	 result->primal_objective_value,
+	 result->dual_objective_value,
+	 result->relative_objective_gap,
+	 result->relative_primal_residual,
+	 result->relative_dual_residual,
+	 max_primal_infeasibility,
+	 rel_primal_infeasibility,
+	 max_dual_infeasibility,
+	 rel_dual_infeasibility,
+	 max_dual_residual,
+	 rel_dual_residual);
+  free(col_dual_residual);
+}
 
 char *get_output_path(const char *output_dir, const char *instance_name,
                       const char *suffix)
@@ -342,6 +547,8 @@ int main(int argc, char *argv[])
     }
     else
     {
+      // Report the absolute primal and dual residuals and infeasibilities
+      reportKktErrors(params, instance_name, problem, result);
         save_solver_summary(result, output_dir, instance_name);
         save_solution(result->primal_solution, problem->num_variables, output_dir,
                       instance_name, "_primal_solution.txt");
