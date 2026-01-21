@@ -39,6 +39,7 @@ void reportKktErrors(const pdhg_parameters_t params,
 	 instance_name, params.optimality_norm, NORM_TYPE_L2, NORM_TYPE_L_INF);
   int num_col = problem->num_variables;
   int num_row = problem->num_constraints;
+  double offset = problem->objective_constant;
   double* col_cost = problem->objective_vector;
   double* col_lower = problem->variable_lower_bound;
   double* col_upper = problem->variable_upper_bound;
@@ -88,13 +89,16 @@ void reportKktErrors(const pdhg_parameters_t params,
   double col_rel_primal_infeasibility = 0;
   double col_rel_dual_infeasibility = 0;
   double feasibility_tolerance = params.termination_criteria.eps_optimal_relative;
+  double primal_objective_value = offset;
+  double dual_objective_value = offset;
   const bool verbose = num_col + num_row < 100;
   for (int iCol = 0; iCol < num_col; iCol++) {
     double lower = col_lower[iCol];
     double upper = col_upper[iCol];
     double primal = col_value[iCol];
     double dual = col_dual[iCol];
-    double mid = (lower + upper) / 2.0;
+    double mid = (lower + upper) * 0.5;
+    primal_objective_value += col_cost[iCol] * col_value[iCol];
     double primal_infeasibility = 0;
     if (primal < lower) {
       primal_infeasibility = lower - primal;
@@ -103,14 +107,20 @@ void reportKktErrors(const pdhg_parameters_t params,
     }
     assert(primal_infeasibility >= 0);
     double dual_infeasibility = 0;
+    double bound = 0;
     if (lower <= -inf && upper >= inf) {
+      bound = 1;
       dual_infeasibility = fabs(dual);
-    } else if (lower == upper) {
-      dual_infeasibility = 0;
-    } else if (primal < mid) {
-      dual_infeasibility = fmax(-dual, 0);
     } else {
-      dual_infeasibility = fmax(dual, 0);
+      bound = primal < mid ? lower : upper;
+      if (lower == upper) {
+	dual_infeasibility = 0;
+      } else if (primal < mid) {
+	dual_infeasibility = fmax(-dual, 0);
+      } else {
+	dual_infeasibility = fmax(dual, 0);
+      }
+      dual_objective_value += bound * dual;
     }
     if (verbose)
     printf("%2d [%11.4g, %11.4g, %11.4g] dual = %11.4g; ifs primal / dual = %11.4g / %11.4g; dual residual = %11.4g\n",
@@ -149,14 +159,20 @@ void reportKktErrors(const pdhg_parameters_t params,
     }
     assert(primal_infeasibility >= 0);
     double dual_infeasibility = 0;
+    double bound = 0;
     if (lower <= -inf && upper >= inf) {
+      bound = 1;
       dual_infeasibility = fabs(dual);
-    } else if (lower == upper) {
-      dual_infeasibility = 0;
-    } else if (primal < mid) {
-      dual_infeasibility = fmax(-dual, 0);
     } else {
-      dual_infeasibility = fmax(dual, 0);
+      bound = primal < mid ? lower : upper;
+      if (lower == upper) {
+	dual_infeasibility = 0;
+      } else if (primal < mid) {
+	dual_infeasibility = fmax(-dual, 0);
+      } else {
+	dual_infeasibility = fmax(dual, 0);
+      }
+      dual_objective_value += bound * dual;
     }
     if (verbose)
     printf("%2d [%11.4g, %11.4g, %11.4g] dual = %11.4g; ifs primal / dual = %11.4g / %11.4g\n",
@@ -186,6 +202,9 @@ void reportKktErrors(const pdhg_parameters_t params,
   row_rel_dual_infeasibility = sqrt(row_rel_dual_infeasibility) / (1.0 + norm_c);
   rel_dual_residual = sqrt(rel_dual_residual) / (1.0 + norm_c);
 
+  double primal_dual_error = fabs(primal_objective_value-dual_objective_value)/
+    (1.0 + fabs(primal_objective_value) + fabs(dual_objective_value));
+
   rel_primal_infeasibility = sqrt(rel_primal_infeasibility) / (1.0 + norm_b);
   rel_dual_infeasibility = sqrt(rel_dual_infeasibility) / (1.0 + norm_c);
 
@@ -210,10 +229,10 @@ void reportKktErrors(const pdhg_parameters_t params,
   printf("         dual residual      max / rel = %11.4g / %11.4g\n",
 	 max_dual_residual,
 	 rel_dual_residual);
-  printf("Grep-cuPDLPx,aaaaaaa,F-Polish,KKT-tol,Iter,PresolveCPU,Presolve,PrObj,DuObj,P-D gap,X-RelPrIfs,X-RelDuIfs,MaxPrIfs,RelPrIfs,MaxDuIfs,RelDuIfs,MaxDuRsdu,RelDuRsdu\n");
-  printf("Grep-cuPDLPx,%s ,%s ,%g ,%d ,%8.2f ,%8.2f ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g ,%g \n",
+  printf("Grep-cuPDLPx,aaaaaaa,Polish,KKT-tol,Iter,PresolveCPU,Presolve,PrObj,DuObj,P-D gap,RelPrIfs,RelDuIfs,MaxPrIfs,MaxDuIfs,MaxDuRsdu,RelDuRsdu\n");
+  printf("Grep-cuPDLPx,%s ,%s ,%.1e ,%d ,%8.2f ,%8.2f ,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e\n",
 	 instance_name,
-	 params.feasibility_polishing ? "T" : "F",
+	 params.feasibility_polishing ? "Y" : "N",
 	 feasibility_tolerance,
 	 result->total_count,
 	 params.presolve ? result->presolve_time : 0,
@@ -222,11 +241,18 @@ void reportKktErrors(const pdhg_parameters_t params,
 	 result->dual_objective_value,
 	 result->relative_objective_gap,
 	 result->relative_primal_residual,
-	 result->relative_dual_residual,
-	 max_primal_infeasibility,
+	 result->relative_dual_residual);
+  printf("Grep-cuPDLPx,%s ,%s ,%.1e ,0,,,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e\n",
+	 instance_name,
+	 params.feasibility_polishing ? "Y" : "N",
+	 feasibility_tolerance,
+	 primal_objective_value,
+	 dual_objective_value,
+	 primal_dual_error,
 	 rel_primal_infeasibility,
-	 max_dual_infeasibility,
 	 rel_dual_infeasibility,
+	 max_primal_infeasibility,
+	 max_dual_infeasibility,
 	 max_dual_residual,
 	 rel_dual_residual);
   free(col_dual_residual);
