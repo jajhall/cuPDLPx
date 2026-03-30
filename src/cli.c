@@ -247,8 +247,11 @@ void reportKktErrors(const pdhg_parameters_t params,
 	 primal_dual_error,
 	 primal_objective_value,
 	 dual_objective_value);
-  printf("Grep-cuPDLPx,aaaaaaa,Polish,KKT-tol,Iter,PresolveCPU,SolveCPU,PrObj,DuObj,P-D gap,RelPrIfs,RelDuIfs,MaxPrIfs,MaxDuIfs,MaxDuRsdu,RelDuRsdu,ReducedRow,ReducedCol,ReducedNz\n");
-  printf("Grep-cuPDLPx,%s ,%s ,%.1e ,%d ,%8.2f ,%8.2f ,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e, %d, %d, %d\n",
+	 const char* run_grep = "GrepPdlpRun";
+	 const char* err_grep = "GrepPdlpErr";
+  printf("%s,aaaaaaa,Polish,KKT-tol,Iter,PresolveCPU,SolveCPU,PrObj,DuObj,P-D gap,RelPrIfs,RelDuIfs,ReducedRow,ReducedCol,ReducedNz\n", run_grep);
+  printf("%s,%s,%s,%.1e,%d,%8.2f,%8.2f,%15.8g,%15.8g,%.2e,%.2e,%.2e,%d,%d,%d\n",
+	 run_grep,
 	 instance_name,
 	 params.feasibility_polishing ? "Y" : "N",
 	 feasibility_tolerance,
@@ -263,7 +266,11 @@ void reportKktErrors(const pdhg_parameters_t params,
 	 result->num_reduced_constraints,
 	 result->num_reduced_variables,
 	 result->num_reduced_nonzeros);
-  printf("Grep-cuPDLPx,%s ,%s ,%.1e ,0,,,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e\n",
+  
+  printf("%s,aaaaaaa,Polish,KKT-tol,,,,PrObj,DuObj,P-D Err,RelPrIfs,RelDuIfs,RelDuRsdu,MaxPrIfs,MaxDuIfs,MaxDuRsdu\n",
+	 err_grep);	 
+  printf("%s,%s,%s,%.1e,,,,%15.8g,%15.8g,%.2e,%.2e,%.2e,%.2e,%.2e,%.2e,%.2e\n",
+	 err_grep,
 	 instance_name,
 	 params.feasibility_polishing ? "Y" : "N",
 	 feasibility_tolerance,
@@ -272,10 +279,10 @@ void reportKktErrors(const pdhg_parameters_t params,
 	 primal_dual_error,
 	 rel_primal_infeasibility,
 	 rel_dual_infeasibility,
+	 rel_dual_residual,
 	 max_primal_infeasibility,
 	 max_dual_infeasibility,
-	 max_dual_residual,
-	 rel_dual_residual);
+	 max_dual_residual);
   free(col_dual_residual);
 }
 
