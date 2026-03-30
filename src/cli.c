@@ -111,7 +111,9 @@ void reportKktErrors(const pdhg_parameters_t params,
       dual_infeasibility = fabs(dual);
     } else {
       bound = primal < mid ? lower : upper;
-      if (lower == upper) {
+      double range = upper - lower;
+      assert(range >= 0);
+      if (range < 2*feasibility_tolerance) {
 	dual_infeasibility = 0;
       } else if (primal < mid) {
 	dual_infeasibility = fmax(-dual, 0);
@@ -119,6 +121,12 @@ void reportKktErrors(const pdhg_parameters_t params,
 	dual_infeasibility = fmax(dual, 0);
       }
       dual_objective_value += bound * dual;
+    }
+
+    if (dual_infeasibility > feasibility_tolerance * norm_c) {
+      double residual = fmin(primal-lower, upper-primal);
+      printf("Column %6d has bounds [%11.4g, %11.4g] and primal %11.4g (residual %11.4g) so dual of %11.4g is infeasible\n",
+	     iCol, lower, upper, primal, residual, dual);
     }
     if (verbose)
     printf("%2d [%11.4g, %11.4g, %11.4g] dual = %11.4g; ifs primal / dual = %11.4g / %11.4g; dual residual = %11.4g\n",
@@ -163,7 +171,9 @@ void reportKktErrors(const pdhg_parameters_t params,
       dual_infeasibility = fabs(dual);
     } else {
       bound = primal < mid ? lower : upper;
-      if (lower == upper) {
+      double range = upper - lower;
+      assert(range >= 0);
+      if (range < 2*feasibility_tolerance) {
 	dual_infeasibility = 0;
       } else if (primal < mid) {
 	dual_infeasibility = fmax(-dual, 0);
@@ -173,6 +183,11 @@ void reportKktErrors(const pdhg_parameters_t params,
       dual_objective_value += bound * dual;
     }
     assert(dual_infeasibility >= 0);
+    if (dual_infeasibility > feasibility_tolerance * norm_c) {
+      double residual = fmin(primal-lower, upper-primal);
+      printf("Row    %6d has bounds [%11.4g, %11.4g] and primal %11.4g (residual %11.4g) so dual of %11.4g is infeasible\n",
+	     iRow, lower, upper, primal, residual, dual);
+    }
     if (verbose)
     printf("%2d [%11.4g, %11.4g, %11.4g] dual = %11.4g; ifs primal / dual = %11.4g / %11.4g\n",
 	   iRow, lower, primal, upper, dual,
@@ -232,7 +247,6 @@ void reportKktErrors(const pdhg_parameters_t params,
 	 primal_dual_error,
 	 primal_objective_value,
 	 dual_objective_value);
-  printf("cupdlpx_dual_objective_value = %g\n", cupdlpx_dual_objective_value);
   printf("Grep-cuPDLPx,aaaaaaa,Polish,KKT-tol,Iter,PresolveCPU,SolveCPU,PrObj,DuObj,P-D gap,RelPrIfs,RelDuIfs,MaxPrIfs,MaxDuIfs,MaxDuRsdu,RelDuRsdu,ReducedRow,ReducedCol,ReducedNz\n");
   printf("Grep-cuPDLPx,%s ,%s ,%.1e ,%d ,%8.2f ,%8.2f ,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e, %d, %d, %d\n",
 	 instance_name,
