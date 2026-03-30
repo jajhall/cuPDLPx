@@ -536,7 +536,6 @@ static pdhg_solver_state_t *initialize_solver_state(const lp_problem_t *working_
     {
         state->objective_vector_norm = sqrt(sum_of_squares);
     }
-
     sum_of_squares = 0.0;
     max_val = 0.0;
     val = 0.0;
@@ -1047,6 +1046,11 @@ static void initialize_step_size_and_primal_weight(pdhg_solver_state_t *state, c
         state->primal_weight = (state->objective_vector_norm + 1.0) / (state->constraint_bound_norm + 1.0);
     }
     state->best_primal_weight = state->primal_weight;
+    printf("||b|| = %8.3g; ||c|| = %8.3g gives PrWt = %8.3g / %8.3g = %8.3g\n",
+    state->constraint_bound_norm, state->objective_vector_norm,
+    state->objective_vector_norm + 1.0,
+    state->constraint_bound_norm + 1.0,
+    state->primal_weight);
 }
 
 static void compute_fixed_point_error(pdhg_solver_state_t *state)

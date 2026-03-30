@@ -74,15 +74,13 @@ void reportKktErrors(const pdhg_parameters_t params,
   double max_dual_residual = 0;
   double rel_dual_residual = 0;
   for (int iCol = 0; iCol < num_col; iCol++) {
-    max_dual_residual = fmax(col_dual_residual[iCol], max_dual_residual);
+    max_dual_residual = fmax(fabs(col_dual_residual[iCol]), max_dual_residual);
     rel_dual_residual += col_dual_residual[iCol] * col_dual_residual[iCol];
   }
-  rel_dual_residual = sqrt(rel_dual_residual);
-  rel_dual_residual /= norm_c;
   
   norm_b = sqrt(norm_b);
   norm_c = sqrt(norm_c);
-  printf("||b||_2 = %g; ||c||_2 = %g\n", norm_b, norm_c);
+  printf("||b|| = %.3g; ||c|| = %.3g\n", norm_b, norm_c);
 
   double col_max_primal_infeasibility = 0;
   double col_max_dual_infeasibility = 0;
@@ -174,6 +172,7 @@ void reportKktErrors(const pdhg_parameters_t params,
       }
       dual_objective_value += bound * dual;
     }
+    assert(dual_infeasibility >= 0);
     if (verbose)
     printf("%2d [%11.4g, %11.4g, %11.4g] dual = %11.4g; ifs primal / dual = %11.4g / %11.4g\n",
 	   iRow, lower, primal, upper, dual,
@@ -229,8 +228,13 @@ void reportKktErrors(const pdhg_parameters_t params,
   printf("         dual residual      max / rel = %11.4g / %11.4g\n",
 	 max_dual_residual,
 	 rel_dual_residual);
-  printf("Grep-cuPDLPx,aaaaaaa,Polish,KKT-tol,Iter,PresolveCPU,Presolve,PrObj,DuObj,P-D gap,RelPrIfs,RelDuIfs,MaxPrIfs,MaxDuIfs,MaxDuRsdu,RelDuRsdu\n");
-  printf("Grep-cuPDLPx,%s ,%s ,%.1e ,%d ,%8.2f ,%8.2f ,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e\n",
+  printf("                        objective gap =               %11.4g from Pr =  %11.4g; Du =  %11.4g\n",
+	 primal_dual_error,
+	 primal_objective_value,
+	 dual_objective_value);
+  printf("cupdlpx_dual_objective_value = %g\n", cupdlpx_dual_objective_value);
+  printf("Grep-cuPDLPx,aaaaaaa,Polish,KKT-tol,Iter,PresolveCPU,SolveCPU,PrObj,DuObj,P-D gap,RelPrIfs,RelDuIfs,MaxPrIfs,MaxDuIfs,MaxDuRsdu,RelDuRsdu,ReducedRow,ReducedCol,ReducedNz\n");
+  printf("Grep-cuPDLPx,%s ,%s ,%.1e ,%d ,%8.2f ,%8.2f ,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e, %d, %d, %d\n",
 	 instance_name,
 	 params.feasibility_polishing ? "Y" : "N",
 	 feasibility_tolerance,
@@ -241,7 +245,10 @@ void reportKktErrors(const pdhg_parameters_t params,
 	 result->dual_objective_value,
 	 result->relative_objective_gap,
 	 result->relative_primal_residual,
-	 result->relative_dual_residual);
+	 result->relative_dual_residual,
+	 result->num_reduced_constraints,
+	 result->num_reduced_variables,
+	 result->num_reduced_nonzeros);
   printf("Grep-cuPDLPx,%s ,%s ,%.1e ,0,,,%15.8g ,%15.8g ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e ,%.2e\n",
 	 instance_name,
 	 params.feasibility_polishing ? "Y" : "N",
